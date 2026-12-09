@@ -1,49 +1,46 @@
-name: Build Sample Player 94 (VST3)
-
+name: Build Sample Player '94
 on:
   push:
-    branches: [ main, master ]
-  pull_request:
-  workflow_dispatch:        # lets you press "Run workflow" by hand
+  workflow_dispatch:
 
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            name: Windows
-          - os: macos-latest
-            name: macOS
+        os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    name: ${{ matrix.name }}
-
     steps:
-      - name: Check out the code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Configure (macOS, universal)
+        if: runner.os == 'macOS'
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
 
       - name: Build
         run: cmake --build build --config Release --parallel
 
-      - name: Ad-hoc sign (macOS only, needed so Apple-silicon Macs will load it)
-        if: runner.os == 'macOS'
-        run: |
-          find build -name "*.vst3" -type d -maxdepth 6 -exec codesign --force --deep --sign - {} \;
-
-      - name: Collect the plug-in
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
         shell: bash
         run: |
-          mkdir -p dist
-          find build -name "*.vst3" -maxdepth 6 -not -path "*/Contents/*" -exec cp -R {} dist/ \;
-          ls -la dist
+          VST=$(find build -maxdepth 6 -name "*.vst3" | head -1)
+          echo "Found: $VST"
+          mkdir -p out && cp -r "$VST" out/
 
-      - name: Upload the plug-in
-        uses: actions/upload-artifact@v4
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          VST=$(find build -maxdepth 6 -name "*.vst3" | head -1)
+          echo "Found: $VST"
+          mkdir -p out && ditto -c -k --keepParent "$VST" out/SamplePlayer94-mac.vst3.zip
+
+      - uses: actions/upload-artifact@v4
         with:
-          name: SamplePlayer94-${{ matrix.name }}-VST3
-          path: dist/*
-          if-no-files-found: error
+          name: SamplePlayer94-${{ runner.os }}
+          path: out/

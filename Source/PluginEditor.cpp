@@ -12,7 +12,7 @@ struct PresetStore
 {
     static File root()
     {
-        return File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Sample Player 94").getChildFile ("Presets");
+        return File::getSpecialLocation (File::userDocumentsDirectory).getChildFile ("Sample Player '94").getChildFile ("Presets");
     }
     static String folderName (const String& id) { return id.replaceCharacter ('/', '_'); }
     static File dirFor (const String& id) { return root().getChildFile (folderName (id)); }
@@ -203,6 +203,69 @@ private:
 };
 
 //==============================================================================================
+// Shown over the whole plug-in while the Samples94 folder cannot be found.
+class FolderWarning : public Component
+{
+public:
+    FolderWarning (S94Processor& p, std::function<void()> onFound)
+        : proc (p), found (std::move (onFound)), retry ("RETRY", PushButton::Orange)
+    {
+        addAndMakeVisible (retry);
+        retry.onClick = [this]
+        {
+            if (proc.retryLocateLibrary()) { feedback = {}; if (found) found(); }
+            else { feedback = "Still not found - check the folder name and location, then press RETRY again."; repaint(); }
+        };
+        setInterceptsMouseClicks (true, true);
+    }
+
+    void paint (Graphics& g) override
+    {
+        g.fillAll (Colours::black.withAlpha (0.65f));
+        auto r = box().toFloat();
+        g.setColour (Colours::black.withAlpha (0.4f)); g.fillRoundedRectangle (r.translated (0, 3.0f), 10.0f);
+        g.setColour (S94Colours::panelLight); g.fillRoundedRectangle (r, 10.0f);
+        g.setColour (S94Colours::ink); g.drawRoundedRectangle (r, 10.0f, 2.0f);
+        Path band; band.addRoundedRectangle (r.getX(), r.getY(), r.getWidth(), 46.0f, 10.0f, 10.0f, true, true, false, false);
+        g.setColour (S94Colours::orange); g.fillPath (band);
+        g.setColour (S94Colours::teal); g.fillRect (r.getX() + 1.0f, r.getY() + 46.0f, r.getWidth() - 2.0f, 4.0f);
+        g.setColour (S94Colours::ink);
+        g.setFont (S94Fonts::label (21.0f));
+        g.drawText ("SAMPLES94 FOLDER NOT FOUND", box().withHeight (46).reduced (24, 0), Justification::centredLeft, false);
+
+        auto body = box().reduced (28, 0).withTrimmedTop (66);
+        g.setFont (S94Fonts::label (15.0f));
+        g.drawFittedText ("Sample Player '94 plays the sample files of the Samples94 library. They are not inside the plugin: "
+                          "a folder named exactly  Samples94  must be placed right next to the plugin file, here:",
+                          body.removeFromTop (60), Justification::topLeft, 3);
+        auto path = body.removeFromTop (48).reduced (0, 4);
+        drawLcdBackground (g, path.toFloat());
+        g.setFont (S94Fonts::lcd (15.0f)); g.setColour (S94Colours::lcdText);
+        g.drawFittedText (proc.getExpectedFolder().getFullPathName(), path.reduced (12, 4), Justification::centredLeft, 2);
+        g.setColour (S94Colours::ink); g.setFont (S94Fonts::label (13.5f));
+        body.removeFromTop (8);
+        g.drawFittedText ("Inside it the instrument folders (BASS, BRASS, GUITARS, KEYBOARD, PERC, STRINGS, SYNTHS, VOICES, WOODWIND) must sit directly. "
+                          "A folder called Samples is not used. On Windows the VST3 folder is inside Program Files, so copying there needs administrator permission. "
+                          "Put the folder there and press RETRY.",
+                          body.removeFromTop (76), Justification::topLeft, 5);
+        if (feedback.isNotEmpty())
+        {
+            g.setColour (Colour (0xffb3261e));
+            g.drawFittedText (feedback, body.removeFromTop (34), Justification::centredLeft, 2);
+        }
+    }
+
+    void resized() override { auto b = box(); retry.setBounds (b.getRight() - 28 - 130, b.getBottom() - 22 - 40, 130, 40); }
+
+private:
+    Rectangle<int> box() const { return Rectangle<int> (0, 0, 720, 380).withCentre (getLocalBounds().getCentre()); }
+    S94Processor& proc;
+    std::function<void()> found;
+    PushButton retry;
+    String feedback;
+};
+
+//==============================================================================================
 class InstrumentPanel : public Component, private Timer
 {
 public:
@@ -249,6 +312,8 @@ public:
                 prm->endChangeGesture();
             }
         };
+        for (Knob* k : { &kAttack, &kDecay, &kSustain, &kRelease, &kKnee, &kGain })
+            k->onChange = [this] { env.refreshIfChanged(); };
         refresh();
         startTimerHz (10);
     }
@@ -333,6 +398,7 @@ private:
         presetBtn.setText (proc.getPresetName (slot));
         const int m = (int) proc.apvts.getRawParameterValue (S94Processor::pid (slot, "swmode"))->load();
         swBtn.setCaption (m == 0 ? "MAN" : (m == 1 ? "KEY" : "MOD"));
+        env.refreshIfChanged();
         const int cs = (int) st;
         if (cs != lastState) { lastState = cs; repaint(); }
     }
@@ -515,6 +581,7 @@ S94Editor::S94Editor (S94Processor& p)
     addAndMakeVisible (content);
     content.addAndMakeVisible (statusLcd);
     content.addAndMakeVisible (voicesLcd);
+    content.addAndMakeVisible (meter);
     statusLcd.setFontHeight (16.0f);
     statusLcd.onClick = [this] { showLibraryInfo(); };
     voicesLcd.setFontHeight (16.0f);
@@ -525,12 +592,14 @@ S94Editor::S94Editor (S94Processor& p)
     }
     overlay = std::make_unique<MapOverlay> (proc);
     content.addChildComponent (*overlay);
+    warning = std::make_unique<FolderWarning> (proc, [this] { warning->setVisible (false); });
+    content.addChildComponent (*warning);
 
     setResizable (true, true);
     setResizeLimits (kDesignW / 2, kDesignH / 2, kDesignW * 2, kDesignH * 2);
     getConstrainer()->setFixedAspectRatio ((double) kDesignW / (double) kDesignH);
     setSize (kDesignW, kDesignH);
-    startTimerHz (10);
+    startTimerHz (30);
     timerCallback();
 }
 
@@ -540,11 +609,13 @@ void S94Editor::resized()
 {
     content.setBounds (0, 0, kDesignW, kDesignH);
     content.setTransform (AffineTransform::scale ((float) getWidth() / (float) kDesignW));
-    statusLcd.setBounds (196, 98, 560, 40);
-    voicesLcd.setBounds (772, 98, 190, 40);
+    statusLcd.setBounds (196, 28, 760, 44);
+    voicesLcd.setBounds (196, 86, 200, 44);
+    meter.setBounds (985, 22, 78, 122);
     panels[0]->setBounds (8, 166, 1084, 300);
     panels[1]->setBounds (8, 474, 1084, 300);
     overlay->setBounds (0, 0, kDesignW, kDesignH);
+    warning->setBounds (0, 0, kDesignW, kDesignH);
 }
 
 void S94Editor::paint (Graphics& g) { g.fillAll (S94Colours::body); }
@@ -563,20 +634,12 @@ void S94Editor::Content::paint (Graphics& g)
         const float lh = 138.0f, lw = lh * (float) owner->logo.getWidth() / (float) owner->logo.getHeight();
         g.drawImage (owner->logo, Rectangle<float> (16.0f, 14.0f, lw, lh), RectanglePlacement::centred);
     }
-    // title block
-    g.setFont (S94Fonts::label (44.0f)); g.setColour (S94Colours::ink);
-    g.drawText ("SAMPLE PLAYER '94", 196, 14, 700, 52, Justification::centredLeft, false);
-    g.setFont (S94Fonts::label (13.5f)); g.setColour (S94Colours::ink.withAlpha (0.75f));
-    g.drawText ("1994 SAMPLECELL LIBRARY REVIVAL  -  VST3 INSTRUMENT  -  2 SLOTS  -  VELOCITY LAYERS  -  RELEASE & LOOP ENGINE", 198, 66, 860, 18, Justification::centredLeft, false);
-    // pink / teal bars (echoing the logo)
-    g.setColour (S94Colours::pink);  g.fillRoundedRectangle (198.0f, 87.0f, 300.0f, 3.0f, 1.5f);
-    g.setColour (S94Colours::teal);  g.fillRoundedRectangle (506.0f, 87.0f, 130.0f, 3.0f, 1.5f);
     // MIDI LED
     const bool on = owner != nullptr && owner->midiLed > 0;
-    g.setColour (on ? S94Colours::ledOn : S94Colours::ledOff); g.fillEllipse (990.0f, 108.0f, 14.0f, 14.0f);
-    g.setColour (Colours::black); g.drawEllipse (990.0f, 108.0f, 14.0f, 14.0f, 1.5f);
+    g.setColour (on ? S94Colours::ledOn : S94Colours::ledOff); g.fillEllipse (416.0f, 101.0f, 14.0f, 14.0f);
+    g.setColour (Colours::black); g.drawEllipse (416.0f, 101.0f, 14.0f, 14.0f, 1.5f);
     g.setFont (S94Fonts::label (13.0f)); g.setColour (S94Colours::ink);
-    g.drawText ("MIDI", 1010, 104, 60, 22, Justification::centredLeft, false);
+    g.drawText ("MIDI", 438, 97, 60, 22, Justification::centredLeft, false);
     // footer
     g.setFont (S94Fonts::label (11.5f)); g.setColour (S94Colours::ink.withAlpha (0.75f));
     g.drawText ("C3 = MIDI NOTE 60   |   KEY-SWITCH MODE: NOTES C-2 ... B-1 SELECT ARTICULATIONS   |   MOD-WHEEL MODE: CC1 SELECTS ARTICULATIONS   |   SUSTAIN PEDAL & PITCH BEND SUPPORTED",
@@ -589,20 +652,24 @@ void S94Editor::timerCallback()
 {
     statusLcd.setText (proc.getLibraryStatus());
     voicesLcd.setText ("VOICES " + String (proc.getActiveVoices()).paddedLeft ('0', 2));
-    if (proc.getMidiActivity() != 0) midiLed = 3; else if (midiLed > 0) --midiLed;
-    content.repaint (Rectangle<int> (980, 100, 100, 30));
+    if (proc.getMidiActivity() != 0) midiLed = 6; else if (midiLed > 0) --midiLed;
+    // output meter: instant attack, about 24 dB per second fall-back
+    const float fall = 0.912f;
+    dispL = jmax (proc.takePeak (0), dispL * fall);
+    dispR = jmax (proc.takePeak (1), dispR * fall);
+    meter.setLevels (dispL, dispR);
+    content.repaint (Rectangle<int> (410, 95, 100, 30));
+    const bool missing = ! proc.samplesFolderFound();
+    if (missing != warning->isVisible())
+    {
+        warning->setVisible (missing);
+        if (missing) warning->toFront (false);
+    }
 }
 
 void S94Editor::showLibraryInfo()
 {
-    String msg;
     if (proc.samplesFolderFound())
-        msg = "Sample folder found:\n" + proc.getSamplesFolder().getFullPathName() + "\n\n" + String (proc.getLibrary().totalInstruments()) + " instruments in the map.";
-    else
-    {
-        msg = "The Samples94 folder was not found.\n\nIt must sit next to the plug-in, in the VST3 folder, e.g.\n"
-              "Windows:  C:\\Program Files\\Common Files\\VST3\\Samples94\n"
-              "macOS:  ~/Library/Audio/Plug-Ins/VST3/Samples94\n\nLocations checked:\n" + proc.getSearchedLocations().joinIntoString ("\n");
-    }
-    AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "SAMPLE LIBRARY", msg);
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "SAMPLE LIBRARY",
+            "Sample folder found:\n" + proc.getSamplesFolder().getFullPathName() + "\n\n" + String (proc.getLibrary().totalInstruments()) + " instruments in the map.");
 }

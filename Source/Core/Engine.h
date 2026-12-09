@@ -5,13 +5,26 @@
 #include "Library.h"
 #include <array>
 #include <atomic>
+#include <cmath>
 
 namespace s94
 {
 struct SlotParams
 {
-    float attack = 0.002f, decay = 1.0f, sustain = 1.0f, release = 0.25f, knee = 0.35f, gain = 1.0f;
+    // knee: -1 = Early, 0 = Natural, +1 = Late (shape of the fade-out after key release)
+    float attack = 0.002f, decay = 1.0f, sustain = 1.0f, release = 0.25f, knee = 0.0f, gain = 0.5f;
 };
+
+// Fade-out shape.  The release falls from the level at key-up to -72 dB over RELEASE seconds.
+//   Natural : straight line in dB      Early : drops fast first, then leaves a long quiet tail
+//   Late    : holds its level, then falls away near the end
+inline float releaseShape (float p, float knee)
+{
+    p = p < 0.0f ? 0.0f : (p > 1.0f ? 1.0f : p);
+    if (knee < -0.001f) return 1.0f - std::pow (1.0f - p, 1.0f + 6.0f * (-knee));
+    if (knee >  0.001f) return std::pow (p, 1.0f + 2.5f * knee);
+    return p;
+}
 
 enum SwitchMode { SwitchManual = 0, SwitchKeys = 1, SwitchModWheel = 2 };
 

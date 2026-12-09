@@ -34,10 +34,14 @@ public:
 
     // ---- library / instruments ------------------------------------------------------------
     const s94::Library& getLibrary() const { return library; }
-    juce::File getSamplesFolder() const { return samplesFolder; }
-    bool samplesFolderFound() const { return samplesFolder != juce::File(); }
+    juce::File getSamplesFolder() const { const juce::ScopedLock sl (folderLock); return samplesFolder; }
+    bool samplesFolderFound() const { return getSamplesFolder() != juce::File(); }
     juce::String getLibraryStatus() const { return libraryStatus; }
     juce::StringArray getSearchedLocations() const { return searched; }
+    juce::File getExpectedFolder() const { return expectedFolder; }      // where Samples94 is expected (next to the plug-in)
+    juce::File getPluginFile() const { return pluginFile; }
+    bool retryLocateLibrary();                                           // message thread: look again, reload instruments
+    float takePeak (int channel) { return (channel == 0 ? peakL : peakR).exchange (0.0f); }
 
     void loadInstrument (int slot, const juce::String& instrumentId, int articulation = 0);
     juce::String getInstrumentId (int slot) const { return instId[slot]; }
@@ -62,9 +66,11 @@ private:
     void locateLibrary();
     void postLoaded (int slot, std::shared_ptr<s94::LoadedInstrument> li, int serial);
     juce::File findSamplesFolder (juce::StringArray& tried) const;
+    void computeExpectedFolder();
 
     s94::Library library;
-    juce::File samplesFolder;
+    mutable juce::CriticalSection folderLock;
+    juce::File samplesFolder, expectedFolder, pluginFile;
     juce::String libraryStatus;
     juce::StringArray searched;
 
@@ -79,6 +85,7 @@ private:
     juce::String instId[kSlots];
     juce::String presetName[kSlots] { "INIT", "INIT" };
     std::atomic<int> voiceCount { 0 };
+    std::atomic<float> peakL { 0.0f }, peakR { 0.0f };
     mutable std::atomic<int> midiActivity { 0 };
     double hostRate = 44100.0;
     std::unique_ptr<Loader> loader;

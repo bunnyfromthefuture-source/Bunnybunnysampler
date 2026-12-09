@@ -1,4 +1,5 @@
 #include "UI.h"
+#include "Core/Engine.h"
 using namespace juce;
 
 void drawLcdBackground (Graphics& g, Rectangle<float> r)
@@ -155,7 +156,8 @@ Knob::Knob (AudioProcessorValueTreeState& apvts, const String& paramId, const St
     slider.setTextBoxStyle (Slider::NoTextBox, true, 0, 0);
     slider.setRotaryParameters (MathConstants<float>::pi * 1.25f, MathConstants<float>::pi * 2.75f, true);
     slider.setMouseDragSensitivity (220);
-    slider.onValueChange = [this] { repaint(); };
+    isKnee = paramId.endsWith ("knee");
+    slider.onValueChange = [this] { repaint(); if (onChange) onChange(); };
     addAndMakeVisible (slider);
     attach = std::make_unique<AudioProcessorValueTreeState::SliderAttachment> (apvts, paramId, slider);
 }
@@ -172,36 +174,71 @@ void Knob::paint (Graphics& g)
     drawLcdBackground (g, lcd);
     g.setFont (S94Fonts::lcd (13.0f));
     g.setColour (S94Colours::lcdText);
-    g.drawText (slider.getTextFromValue (slider.getValue()), lcd.reduced (4.0f, 0.0f).toNearestInt(), Justification::centred, false);
+    String txt = slider.getTextFromValue (slider.getValue());
+    if (isKnee)
+    {
+        const double v = slider.getValue();
+        txt = std::abs (v) < 0.03 ? "NATURAL" : (v < 0 ? "EARLY" : "LATE");
+    }
+    g.drawText (txt, lcd.reduced (2.0f, 0.0f).toNearestInt(), Justification::centred, false);
 }
 
 //==============================================================================================
+void EnvelopeDisplay::refreshIfChanged()
+{
+    const double now[5] = { sa.getValue(), sd.getValue(), ss.getValue(), sr.getValue(), sk.getValue() };
+    bool changed = false;
+    for (int i = 0; i < 5; ++i) if (now[i] != last[i]) { changed = true; last[i] = now[i]; }
+    if (changed) repaint();
+}
+
+// The picture uses a dB scale (0 ... -72 dB) like the KNEE chart in the manual:
+// the release is a straight diagonal for Natural, bends down early for Early and late for Late.
 void EnvelopeDisplay::paint (Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
     drawLcdBackground (g, r);
     auto in = r.reduced (10.0f, 12.0f);
     in.removeFromTop (6.0f);
+    in.removeFromLeft (20.0f);
 
     const float A = (float) sa.getValue(), D = (float) sd.getValue(), S = (float) ss.getValue(), R = (float) sr.getValue();
-    const float k = 1.0f + 3.0f * (float) sk.getValue();
+    const float knee = (float) sk.getValue();
     const float wa = 0.25f + std::pow (A / 5.0f, 0.4f), wd = 0.25f + std::pow (D / 10.0f, 0.4f), wh = 0.55f, wr = 0.25f + std::pow (R / 10.0f, 0.4f);
     const float tot = wa + wd + wh + wr;
     const float W = in.getWidth(), H = in.getHeight();
     auto X = [&] (float u) { return in.getX() + u / tot * W; };
-    auto Y = [&] (float v) { return in.getBottom() - v * H; };
+    auto yOfDb = [&] (float db) { return in.getBottom() - jlimit (0.0f, 1.0f, 1.0f + db / 72.0f) * H; };
+    auto yOfAmp = [&] (float a) { return yOfDb (20.0f * std::log10 (jmax (a, 1.0e-4f))); };
+    const float sDb = 20.0f * std::log10 (jmax (S, 1.0e-4f));
 
-    Path p; const int N = 28;
-    p.startNewSubPath (X (0), Y (0));
-    for (int i = 1; i <= N; ++i) { float q = (float) i / N; p.lineTo (X (wa * q), Y (1.0f - std::pow (1.0f - q, k))); }
-    for (int i = 1; i <= N; ++i) { float q = (float) i / N; p.lineTo (X (wa + wd * q), Y (S + (1.0f - S) * std::pow (1.0f - q, k))); }
-    p.lineTo (X (wa + wd + wh), Y (S));
-    for (int i = 1; i <= N; ++i) { float q = (float) i / N; p.lineTo (X (wa + wd + wh + wr * q), Y (S * std::pow (1.0f - q, k))); }
+    // dB grid + labels
+    g.setFont (S94Fonts::lcd (10.0f));
+    for (int db : { 0, -20, -40, -60 })
+    {
+        const float y = yOfDb ((float) db);
+        g.setColour (S94Colours::lcdText.withAlpha (0.25f));
+        for (float x = in.getX(); x < in.getRight(); x += 4.0f) g.fillRect (x, y, 1.5f, 1.0f);
+        g.setColour (S94Colours::lcdText.withAlpha (0.8f));
+        g.drawText (String (db), Rectangle<float> (r.getX() + 2.0f, y - 6.0f, 24.0f, 12.0f).toNearestInt(), Justification::centredRight, false);
+    }
+    g.drawText ("dB", Rectangle<float> (r.getRight() - 24.0f, r.getY() + 2.0f, 20.0f, 11.0f).toNearestInt(), Justification::centredRight, false);
 
-    Path fill (p); fill.lineTo (X (tot), Y (0)); fill.closeSubPath();
+    Path p; const int N = 40;
+    p.startNewSubPath (X (0), yOfAmp (0.0f));
+    for (int i = 1; i <= N; ++i) { float q = (float) i / N; p.lineTo (X (wa * q), yOfAmp (q)); }
+    for (int i = 1; i <= N; ++i) { float q = (float) i / N; p.lineTo (X (wa + wd * q), yOfAmp (S + (1.0f - S) * (1.0f - q))); }
+    p.lineTo (X (wa + wd + wh), yOfAmp (S));
+    for (int i = 1; i <= N; ++i)
+    {
+        float q = (float) i / N;
+        p.lineTo (X (wa + wd + wh + wr * q), yOfDb (sDb - 72.0f * s94::releaseShape (q, knee)));
+    }
+    Path fill (p); fill.lineTo (X (tot), in.getBottom()); fill.lineTo (X (0), in.getBottom()); fill.closeSubPath();
     g.setColour (S94Colours::lcdText.withAlpha (0.13f));
     g.fillPath (fill);
-    // dotted segment separators + captions
+
+    // segment separators + captions
     g.setFont (S94Fonts::lcd (11.0f));
     const float xs[5] = { 0, wa, wa + wd, wa + wd + wh, tot };
     const char* names[4] = { "A", "D", "S", "R" };
@@ -218,4 +255,40 @@ void EnvelopeDisplay::paint (Graphics& g)
     }
     g.setColour (S94Colours::lcdText);
     g.strokePath (p, PathStrokeType (2.0f, PathStrokeType::curved, PathStrokeType::rounded));
+}
+
+//==============================================================================================
+void LevelMeter::setLevels (float l, float r)
+{
+    const float nl = Decibels::gainToDecibels (l, -100.0f), nr = Decibels::gainToDecibels (r, -100.0f);
+    if (nl != dbL || nr != dbR) { dbL = nl; dbR = nr; repaint(); }
+}
+
+void LevelMeter::paint (Graphics& g)
+{
+    const int segs = 16;                                  // +6 dB at the top, -24 dB at the bottom, 2 dB per segment
+    const float barW = 22.0f, labW = 34.0f;
+    const float H = (float) getHeight(), pitch = H / (float) segs;
+    auto drawBar = [&] (float x, float db)
+    {
+        for (int i = 0; i < segs; ++i)
+        {
+            const float thr = -24.0f + 2.0f * (float) i;                       // bottom segment = -24 dB
+            const float y = H - (float) (i + 1) * pitch;
+            const bool lit = db >= thr;
+            Colour c = thr >= 0.0f ? S94Colours::ledOn : S94Colours::orange;
+            g.setColour (lit ? c : Colour (0xff2a2b29));
+            g.fillRect (x, y + 1.0f, barW, pitch - 2.0f);
+        }
+    };
+    drawBar (0.0f, dbL);
+    drawBar (barW + labW, dbR);
+    g.setColour (S94Colours::ink);
+    g.setFont (S94Fonts::label (9.5f));
+    for (int db : { 6, 0, -6, -12, -18, -24 })
+    {
+        const float i = (float) (db + 24) / 2.0f;                               // segment index (centre of that segment)
+        const float y = H - (i + 0.5f) * pitch;
+        g.drawText ((db > 0 ? "+" : "") + String (db), Rectangle<float> (barW, y - 6.0f, labW, 12.0f).toNearestInt(), Justification::centred, false);
+    }
 }

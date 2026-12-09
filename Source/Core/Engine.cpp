@@ -212,7 +212,6 @@ void Engine::sustainPedal (bool down)
 float Engine::stepEnv (Voice& v, const SlotParams& p, float dt)
 {
     if (v.fixedEnv) return 1.0f;
-    const float k = 1.0f + 3.0f * p.knee;
     switch (v.stage)
     {
         case Voice::Att:
@@ -220,7 +219,7 @@ float Engine::stepEnv (Voice& v, const SlotParams& p, float dt)
             v.t += dt;
             float a = std::max (0.0005f, p.attack);
             float pr = (float) std::min (1.0, v.t / a);
-            v.level = 1.0f - std::pow (1.0f - pr, k);
+            v.level = pr;
             if (pr >= 1.0f) { v.stage = Voice::Dec; v.t = 0; v.level = 1.0f; }
             break;
         }
@@ -229,7 +228,7 @@ float Engine::stepEnv (Voice& v, const SlotParams& p, float dt)
             v.t += dt;
             float d = std::max (0.005f, p.decay);
             float pr = (float) std::min (1.0, v.t / d);
-            v.level = p.sustain + (1.0f - p.sustain) * std::pow (1.0f - pr, k);
+            v.level = p.sustain + (1.0f - p.sustain) * (1.0f - pr);
             if (pr >= 1.0f) { v.stage = Voice::Sus; v.level = p.sustain; }
             break;
         }
@@ -239,7 +238,8 @@ float Engine::stepEnv (Voice& v, const SlotParams& p, float dt)
             v.t += dt;
             float r = std::max (0.005f, p.release);
             float pr = (float) std::min (1.0, v.t / r);
-            v.level = v.relStart * std::pow (1.0f - pr, k);
+            const float dB = -72.0f * releaseShape (pr, p.knee);
+            v.level = v.relStart * std::pow (10.0f, dB * 0.05f);
             if (pr >= 1.0f) { v.active = false; v.level = 0; }
             break;
         }

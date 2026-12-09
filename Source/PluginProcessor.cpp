@@ -32,7 +32,7 @@ public:
             const s94::Instrument* inst = owner.library.find (r.id.toStdString());
             if (inst == nullptr) { owner.postLoaded (r.slot, nullptr, r.serial); continue; }
 
-            const juce::File folder = owner.samplesFolder;
+            const juce::File folder = owner.getSamplesFolder();
             s94::FileReader reader = [folder] (const std::string& rel, std::vector<uint8_t>& out)
             {
                 juce::File f = folder.getChildFile (juce::String::fromUTF8 (rel.c_str()));
@@ -65,6 +65,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout S94Processor::createLayout()
     auto timeText = [] (float v, int) { return v < 1.0f ? String (roundToInt (v * 1000.0f)) + " ms" : String (v, 2) + " s"; };
     auto pctText  = [] (float v, int) { return String (roundToInt (v * 100.0f)) + " %"; };
     auto dbText   = [] (float v, int) { return v <= -47.9f ? String ("-inf") : String (v, 1) + " dB"; };
+    auto kneeText = [] (float v, int) { return std::abs (v) < 0.03f ? String ("Natural") : (v < 0 ? "Early " : "Late ") + String (roundToInt (std::abs (v) * 100.0f)) + " %"; };
 
     for (int s = 0; s < kSlots; ++s)
     {
@@ -78,10 +79,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout S94Processor::createLayout()
                     AudioParameterFloatAttributes().withStringFromValueFunction (pctText)));
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { pid (s, "release"), 1 }, n + "Release", timeRange (0.005f, 10.0f), 0.25f,
                     AudioParameterFloatAttributes().withStringFromValueFunction (timeText)));
-        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { pid (s, "knee"), 1 }, n + "Knee", NormalisableRange<float> (0.0f, 1.0f), 0.35f,
-                    AudioParameterFloatAttributes().withStringFromValueFunction (pctText)));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { pid (s, "knee"), 1 }, n + "Knee (Early - Natural - Late)", NormalisableRange<float> (-1.0f, 1.0f), 0.0f,
+                    AudioParameterFloatAttributes().withStringFromValueFunction (kneeText)));
         NormalisableRange<float> gr (-48.0f, 12.0f, 0.1f); gr.setSkewForCentre (-8.0f);
-        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { pid (s, "gain"), 1 }, n + "Gain", gr, 0.0f,
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { pid (s, "gain"), 1 }, n + "Gain", gr, -6.0f,
                     AudioParameterFloatAttributes().withStringFromValueFunction (dbText)));
         layout.add (std::make_unique<AudioParameterChoice> (ParameterID { pid (s, "swmode"), 1 }, n + "Articulation Switch",
                     StringArray { "Manual", "Key-switch", "Mod wheel" }, 0));
@@ -107,44 +108,52 @@ S94Processor::~S94Processor()
     loader.reset();
 }
 
+static juce::File findVst3Bundle()
+{
+    using juce::File;
+    File self = File::getSpecialLocation (File::currentExecutableFile);
+    for (File f = self; f != File() && f.getParentDirectory() != f; f = f.getParentDirectory())
+        if (f.hasFileExtension ("vst3")) return f;
+    return {};
+}
+
+static juce::File standardVst3Folder()
+{
+    using juce::File;
+   #if JUCE_WINDOWS
+    return File (juce::SystemStats::getEnvironmentVariable ("CommonProgramFiles", "C:\\Program Files\\Common Files")).getChildFile ("VST3");
+   #elif JUCE_MAC
+    return File ("/Library/Audio/Plug-Ins/VST3");
+   #else
+    return File::getSpecialLocation (File::userHomeDirectory).getChildFile (".vst3");
+   #endif
+}
+
+// The ONLY folder name accepted is "Samples94" (a folder called "Samples" may belong to another plug-in).
+void S94Processor::computeExpectedFolder()
+{
+    pluginFile = findVst3Bundle();
+    expectedFolder = (pluginFile != juce::File() ? pluginFile.getParentDirectory() : standardVst3Folder()).getChildFile ("Samples94");
+}
+
 juce::File S94Processor::findSamplesFolder (juce::StringArray& tried) const
 {
     using juce::File;
     std::vector<File> candidates;
 
-    // 1) next to the plug-in: walk up from our own binary until we find the *.vst3 and use its parent folder
-    File self = File::getSpecialLocation (File::currentExecutableFile);
-    for (File f = self; f != File() && f.getParentDirectory() != f; f = f.getParentDirectory())
-    {
-        if (f.hasFileExtension ("vst3"))
-        {
-            File dir = f.getParentDirectory();
-            candidates.push_back (dir.getChildFile ("Samples94"));
-            candidates.push_back (dir.getChildFile ("Samples"));
-            break;
-        }
-    }
-    // 2) a path written by the user in  <app data>/Sample Player 94/samples_path.txt
-    File cfg = File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Sample Player 94").getChildFile ("samples_path.txt");
+    // 1) right next to the plug-in
+    candidates.push_back (expectedFolder);
+    // 2) a path written by the user in  Documents/Sample Player '94/samples_path.txt   (optional)
+    File cfg = File::getSpecialLocation (File::userDocumentsDirectory).getChildFile ("Sample Player '94").getChildFile ("samples_path.txt");
     if (cfg.existsAsFile())
     {
         auto p = cfg.loadFileAsString().trim();
         if (p.isNotEmpty()) candidates.push_back (File (p));
     }
-    // 3) the usual VST3 folders
-   #if JUCE_WINDOWS
-    auto common = juce::SystemStats::getEnvironmentVariable ("CommonProgramFiles", "C:\\Program Files\\Common Files");
-    candidates.push_back (File (common).getChildFile ("VST3").getChildFile ("Samples94"));
-    candidates.push_back (File (common).getChildFile ("VST3").getChildFile ("Samples"));
-    candidates.push_back (File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("..").getChildFile ("Local").getChildFile ("Programs").getChildFile ("Common").getChildFile ("VST3").getChildFile ("Samples94"));
-   #elif JUCE_MAC
-    candidates.push_back (File ("/Library/Audio/Plug-Ins/VST3/Samples94"));
+    // 3) the standard VST3 folder of the system (and of the user on macOS)
+    candidates.push_back (standardVst3Folder().getChildFile ("Samples94"));
+   #if JUCE_MAC
     candidates.push_back (File::getSpecialLocation (File::userHomeDirectory).getChildFile ("Library/Audio/Plug-Ins/VST3/Samples94"));
-    candidates.push_back (File ("/Library/Audio/Plug-Ins/VST3/Samples"));
-    candidates.push_back (File::getSpecialLocation (File::userHomeDirectory).getChildFile ("Library/Audio/Plug-Ins/VST3/Samples"));
-   #else
-    candidates.push_back (File::getSpecialLocation (File::userHomeDirectory).getChildFile (".vst3/Samples94"));
-    candidates.push_back (File ("/usr/lib/vst3/Samples94"));
    #endif
 
     for (auto f : candidates)
@@ -162,12 +171,16 @@ juce::File S94Processor::findSamplesFolder (juce::StringArray& tried) const
 
 void S94Processor::locateLibrary()
 {
-    samplesFolder = findSamplesFolder (searched);
+    computeExpectedFolder();
+    juce::StringArray tried;
+    auto found = findSamplesFolder (tried);
+    { const juce::ScopedLock sl (folderLock); samplesFolder = found; }
+    searched = tried;
 
     bool ok = false;
-    if (samplesFolder != juce::File())
+    if (found != juce::File())
     {
-        auto ext = samplesFolder.getChildFile ("Samples94_map.json");
+        auto ext = found.getChildFile ("Samples94_map.json");
         if (ext.existsAsFile())
         {
             const juce::String text = ext.loadFileAsString();
@@ -179,8 +192,25 @@ void S94Processor::locateLibrary()
         ok = library.loadFromJson (BinaryData::Samples94_map_json, (size_t) BinaryData::Samples94_map_jsonSize);
 
     if (! ok)                          libraryStatus = "MAP FILE UNREADABLE";
-    else if (samplesFolder == juce::File()) libraryStatus = "SAMPLES94 FOLDER NOT FOUND";
+    else if (found == juce::File())    libraryStatus = "SAMPLES94 FOLDER NOT FOUND";
     else                               libraryStatus = juce::String (library.totalInstruments()) + " INSTRUMENTS READY";
+}
+
+bool S94Processor::retryLocateLibrary()
+{
+    juce::StringArray tried;
+    auto found = findSamplesFolder (tried);
+    { const juce::ScopedLock sl (folderLock); samplesFolder = found; }
+    searched = tried;
+    if (found == juce::File())
+    {
+        libraryStatus = "SAMPLES94 FOLDER NOT FOUND";
+        return false;
+    }
+    libraryStatus = juce::String (library.totalInstruments()) + " INSTRUMENTS READY";
+    for (int s = 0; s < kSlots; ++s)                       // load again whatever was selected while the folder was missing
+        if (instId[s].isNotEmpty()) loadInstrument (s, instId[s], wantedArtic[s].load());
+    return true;
 }
 
 //==============================================================================================
@@ -318,6 +348,10 @@ void S94Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         L[i] = juce::jlimit (-2.0f, 2.0f, L[i]);
         R[i] = juce::jlimit (-2.0f, 2.0f, R[i]);
     }
+    float pl = 0.0f, pr = 0.0f;
+    for (int i = 0; i < numSamples; ++i) { pl = juce::jmax (pl, std::abs (L[i])); pr = juce::jmax (pr, std::abs (R[i])); }
+    if (pl > peakL.load()) peakL.store (pl);
+    if (pr > peakR.load()) peakR.store (pr);
     voiceCount = engine.activeVoices();
 }
 

@@ -92,8 +92,10 @@ public:
     void resized() override;
     void paint (juce::Graphics&) override;
     juce::Slider slider;
+    std::function<void()> onChange;          // called whenever the knob value changes (from the mouse, the host or a preset)
 private:
     juce::String label;
+    bool isKnee = false;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attach;
 };
 
@@ -104,6 +106,18 @@ public:
     EnvelopeDisplay (juce::Slider& a, juce::Slider& d, juce::Slider& s, juce::Slider& r, juce::Slider& k)
         : sa (a), sd (d), ss (s), sr (r), sk (k) {}
     void paint (juce::Graphics&) override;
+    void refreshIfChanged();                 // repaints only when one of the five knobs moved
 private:
     juce::Slider &sa, &sd, &ss, &sr, &sk;
+    double last[5] = { -1e9, -1e9, -1e9, -1e9, -1e9 };
+};
+
+// stereo output meter, +6 ... -24 dB, segments at 0 dB and above are red
+class LevelMeter : public juce::Component
+{
+public:
+    void setLevels (float leftLinear, float rightLinear);
+    void paint (juce::Graphics&) override;
+private:
+    float dbL = -100.0f, dbR = -100.0f;
 };

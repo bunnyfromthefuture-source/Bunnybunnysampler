@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SamplePlayer94 VERSION 1.0.0 LANGUAGES C CXX)
+project(SamplePlayer94 VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,21 +16,24 @@ FetchContent_Declare(JUCE
     GIT_SHALLOW    ON)
 FetchContent_MakeAvailable(JUCE)
 
-# NOTE: the file name of the plug-in is "Sample Player 94.vst3" (a ' in a product name breaks several build tools);
-# the name shown inside the plug-in is "SAMPLE PLAYER '94". You may rename the .vst3 file after installing - the plug-in
-# finds its Samples94 folder from its own location, whatever the file is called.
 juce_add_plugin(SamplePlayer94
     COMPANY_NAME                "SamplePlayer94"
     PLUGIN_MANUFACTURER_CODE    Smp9
     PLUGIN_CODE                 Sp94
     FORMATS                     VST3
-    PRODUCT_NAME                "Sample Player 94"
+    PRODUCT_NAME                "Sample Player '94"
     IS_SYNTH                    TRUE
     NEEDS_MIDI_INPUT            TRUE
     NEEDS_MIDI_OUTPUT           FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     COPY_PLUGIN_AFTER_BUILD     FALSE
     VST3_CATEGORIES             Instrument Synth Sampler)
+
+# MSBuild on Windows breaks on an apostrophe in the name of the internal static library,
+# so that library gets a plain name. The plugin itself is still "Sample Player '94".
+set_target_properties(SamplePlayer94 PROPERTIES
+    OUTPUT_NAME "SamplePlayer94_SharedCode"
+    ARCHIVE_OUTPUT_NAME "SamplePlayer94_SharedCode")
 
 juce_add_binary_data(S94Data SOURCES
     Assets/logo.png

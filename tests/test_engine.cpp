@@ -5,6 +5,7 @@
 #include <iostream>
 #include <sstream>
 #include <cstdio>
+#include <cstdlib>
 using namespace s94;
 
 static void writeWav (const std::string& p, const std::vector<float>& L, const std::vector<float>& R, int sr)
@@ -53,6 +54,8 @@ int main (int argc, char** argv)
         Engine e; e.prepare (SR);
         e.swapInstrument (0, li);
         SlotParams p; p.release = 0.3f; p.attack = 0.001f;
+        if (const char* e = getenv ("S94_REL")) p.release = (float) atof (e);
+        if (const char* e = getenv ("S94_KNEE")) p.knee = (float) atof (e);
         e.setParams (0, p); e.setArtic (0, art);
         int total = (int) ((hold + tail) * SR);
         std::vector<float> L ((size_t) total, 0.f), R ((size_t) total, 0.f);

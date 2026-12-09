@@ -2,12 +2,11 @@
 
 A VST3 sample-playback instrument that revives the 1994 Digidesign **SampleCell** CD library (`Samples94`).
 Two instrument slots, velocity layers with crossfade, sustain loops with tails / release loops, release-trigger
-support, articulation switching (menu, key-switch or mod wheel), ADSR + KNEE envelope, per-instrument presets,
-and a full sample-map viewer.
+support, articulation switching (menu, key-switch or mod wheel), ADSR envelope with an Early/Natural/Late KNEE
+fade-out, output meters, per-instrument presets (Documents/Sample Player '94/Presets), and a full sample-map viewer.
 
-Name note: the built file is called **Sample Player 94.vst3** (an apostrophe in a product name breaks several
-build tools). Inside the plug-in the name is shown as SAMPLE PLAYER '94. You can rename the installed file to
-`Sample Player '94.vst3` if you like - the plug-in finds its samples from its own location, not from its name.
+The plugin file is called **Sample Player '94.vst3** (same naming pattern as Sample Player '87: the internal
+static library gets a plain name in `CMakeLists.txt` so MSBuild accepts the apostrophe).
 
 ## 1. Build it with GitHub (no programming needed)
 
@@ -17,7 +16,7 @@ build tools). Inside the plug-in the name is shown as SAMPLE PLAYER '94. You can
    and the hidden `.github` folder). If your browser refuses to upload hidden folders, use
    *Add file > Create new file*, type `.github/workflows/build.yml` as the name and paste in that file's text.
    Press **Commit changes**.
-3. Open the **Actions** tab. A run called *Build Sample Player 94 (VST3)* starts by itself
+3. Open the **Actions** tab. A run called *Build Sample Player '94* starts by itself
    (or press *Run workflow*). It takes about 10-15 minutes for the first run (JUCE is downloaded).
 4. When both jobs (Windows, macOS) show a green tick, open the run and download the artifacts at the bottom:
    `SamplePlayer94-Windows-VST3` and `SamplePlayer94-macOS-VST3` (zip files).
@@ -29,16 +28,17 @@ Samples and plug-in live side by side in the VST3 folder:
 
 | | Plug-in | Samples |
 |---|---|---|
-| Windows | `C:\Program Files\Common Files\VST3\Sample Player 94.vst3` | `C:\Program Files\Common Files\VST3\Samples94\` |
-| macOS | `/Library/Audio/Plug-Ins/VST3/Sample Player 94.vst3` (or the same path inside your `~/Library`) | `/Library/Audio/Plug-Ins/VST3/Samples94/` (or inside `~/Library`) |
+| Windows | `C:\Program Files\Common Files\VST3\Sample Player '94.vst3` | `C:\Program Files\Common Files\VST3\Samples94\` |
+| macOS | `/Library/Audio/Plug-Ins/VST3/Sample Player '94.vst3` (or the same path inside your `~/Library`) | `/Library/Audio/Plug-Ins/VST3/Samples94/` (or inside `~/Library`) |
 
 * **Samples94.zip has no top folder** - create a folder named `Samples94` and extract *into* it, so you get
   `Samples94\KEYBOARD\PIANO\...`, `Samples94\SYNTHS\...` etc. (A doubled `Samples94\Samples94` is tolerated.)
-* The plug-in looks, in this order: next to itself (`Samples94`, then `Samples`), a path written in
-  `<app data>/Sample Player 94/samples_path.txt`, then the standard VST3 folders above.
-* macOS: if the plug-in is blocked, run `xattr -cr "/Library/Audio/Plug-Ins/VST3/Sample Player 94.vst3"` in Terminal.
-* Click the status display at the top of the plug-in to see which folder was found / searched.
-* Re-scan plug-ins in your DAW. It appears as an instrument called *Sample Player 94*.
+* The plug-in looks only for a folder named exactly `Samples94` (never `Samples`, which may belong to another
+  plugin): first next to itself, then a path written in `Documents/Sample Player '94/samples_path.txt`, then the
+  standard VST3 folders. If none is found a warning window shows where it expects the folder, with a RETRY button.
+* macOS: if the plug-in is blocked, run `xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/Sample Player '94.vst3"` in Terminal.
+* Click the status display at the top of the plug-in to see which folder was found.
+* Re-scan plug-ins in your DAW. It appears as an instrument called *Sample Player '94*.
 
 ## 3. What is in this folder
 

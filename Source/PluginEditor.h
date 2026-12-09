@@ -4,6 +4,7 @@
 
 class InstrumentPanel;
 class MapOverlay;
+class FolderWarning;
 
 class S94Editor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -27,8 +28,11 @@ private:
     juce::Image logo;
     LcdButton statusLcd;
     LcdLabel  voicesLcd;
+    LevelMeter meter;
+    float dispL = 0.0f, dispR = 0.0f;
     std::unique_ptr<InstrumentPanel> panels[2];
     std::unique_ptr<MapOverlay> overlay;
+    std::unique_ptr<FolderWarning> warning;
     int midiLed = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (S94Editor)

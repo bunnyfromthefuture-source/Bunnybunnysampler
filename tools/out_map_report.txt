@@ -1,0 +1,14 @@
+SUSPECT	BRASS/TRUMPET/LONGRIP/A4.WAV	name says A4 (root 69) but detector says 78.5
+SUSPECT	KEYBOARD/ORGAN/B3/PRCC1LP.WAV	name says PRCC1LP (root 24) but detector says 55.0
+SUSPECT	KEYBOARD/ORGAN/B3/PRCAS1M.WAV	name says PRCAS1M (root 34) but detector says 65.0
+SUSPECT	KEYBOARD/ORGAN/B3/PRCC1M.WAV	name says PRCC1M (root 24) but detector says 55.0
+SUSPECT	KEYBOARD/ORGAN/B3/PRCF1M.WAV	name says PRCF1M (root 29) but detector says 60.0
+OCTAVE	PERC/PITCHED/CELESTE	roots shifted by -12 semitones to bring the instrument into the playable range
+OCTAVE	PERC/PITCHED/GLOCKSPL	roots shifted by -24 semitones to bring the instrument into the playable range
+SUSPECT	PERC/PITCHED/TUBBELLS/HARDF5.WAV	name says HARDF5 (root 77) but detector says 69.0
+SUSPECT	PERC/PITCHED/TUBBELLS/METALF5.WAV	name says METALF5 (root 77) but detector says 68.9
+SUSPECT	PERC/UNPITCHD/PNOFX/PNOCHIME/SUSB3.WAV	name says SUSB3 (root 47) but detector says 53.0
+SUSPECT	PERC/UNPITCHD/PNOFX/PNOCHIME/SUSE2.WAV	name says SUSE2 (root 28) but detector says 41.6
+SUSPECT	PERC/UNPITCHD/PNOFX/PNOCHIME/SUSE4.WAV	name says SUSE4 (root 52) but detector says 54.7
+SUSPECT	SYNTHS/PROT8BEL/BELLFS4.WAV	name says BELLFS4 (root 114) but detector says 94.9
+OCTAVE	SYNTHS/PROT8BEL	roots shifted by -24 semitones to bring the instrument into the playable range

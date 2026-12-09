@@ -34,8 +34,8 @@ juce_add_plugin(SamplePlayer94
 
 juce_add_binary_data(S94Data SOURCES
     Assets/logo.png
-    Assets/FiraSans-SemiBold.ttf
-    Assets/AnonymousPro-Bold.ttf
+    Assets/FiraSansSemiBold.ttf
+    Assets/AnonymousProBold.ttf
     Resources/Samples94_map.json)
 
 target_sources(SamplePlayer94 PRIVATE
@@ -48,8 +48,7 @@ target_sources(SamplePlayer94 PRIVATE
 target_compile_definitions(SamplePlayer94 PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
-    JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_DISPLAY_SPLASH_SCREEN=0)
+    JUCE_VST3_CAN_REPLACE_VST2=0)
 
 target_link_libraries(SamplePlayer94 PRIVATE
     S94Data

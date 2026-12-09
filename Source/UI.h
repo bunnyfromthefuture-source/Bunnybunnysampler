@@ -27,12 +27,12 @@ struct S94Fonts
 {
     static juce::Typeface::Ptr lcdFace()
     {
-        static auto* t = new juce::Typeface::Ptr (juce::Typeface::createSystemTypefaceFor (BinaryData::AnonymousPro_Bold_ttf, (size_t) BinaryData::AnonymousPro_Bold_ttfSize));
+        static auto* t = new juce::Typeface::Ptr (juce::Typeface::createSystemTypefaceFor (BinaryData::AnonymousProBold_ttf, (size_t) BinaryData::AnonymousProBold_ttfSize));
         return *t;
     }
     static juce::Typeface::Ptr labelFace()
     {
-        static auto* t = new juce::Typeface::Ptr (juce::Typeface::createSystemTypefaceFor (BinaryData::FiraSans_SemiBold_ttf, (size_t) BinaryData::FiraSans_SemiBold_ttfSize));
+        static auto* t = new juce::Typeface::Ptr (juce::Typeface::createSystemTypefaceFor (BinaryData::FiraSansSemiBold_ttf, (size_t) BinaryData::FiraSansSemiBold_ttfSize));
         return *t;
     }
     static juce::Font lcd (float h)   { return juce::Font (lcdFace()).withHeight (h); }
